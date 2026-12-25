@@ -7,7 +7,7 @@
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; overflow: hidden; font: 13px system-ui, sans-serif; color: #e6e6e6; background: #1b1d22; }
-  #panel { position: fixed; top: 10px; left: 10px; width: 220px; padding: 10px; background: #26292fe6; border-radius: 8px; display: flex; flex-direction: column; gap: 8px; }
+  #panel { position: fixed; top: 10px; left: 10px; width: 220px; padding: 10px; background: #26292fe6; border-radius: 8px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 50px); overflow-y: auto; }
   #panel h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #9aa; }
   .row { display: flex; flex-wrap: wrap; gap: 4px; }
   button, label.btn { flex: 1 1 auto; padding: 6px 8px; border: 0; border-radius: 5px; background: #3a3f48; color: inherit; font: inherit; cursor: pointer; text-align: center; }
@@ -33,9 +33,26 @@
     <button data-add="cylinder">Trụ</button>
     <button data-add="cone">Nón</button>
     <button data-add="plane">Mặt phẳng</button>
-    <button data-add="tree">Cây</button>
     <label class="btn" for="model" title="GLB / GLTF">Mô hình…</label>
     <input id="model" type="file" accept=".glb,.gltf" hidden>
+  </div>
+  <h2>Cây cối</h2>
+  <div class="row">
+    <button data-add="tree">Cây thông</button>
+    <button data-add="roundTree">Cây tán</button>
+    <button data-add="palm">Cây dừa</button>
+    <button data-add="bush">Bụi cây</button>
+  </div>
+  <h2>Nhà bếp</h2>
+  <div class="row">
+    <button data-add="stove">Bếp nấu</button>
+    <button data-add="counter">Tủ bếp</button>
+    <button data-add="fridge">Tủ lạnh</button>
+    <button data-add="table">Bàn ăn</button>
+  </div>
+  <h2>Xe</h2>
+  <div class="row">
+    <button data-add="car">Ô tô</button>
   </div>
   <h2>Chỉnh (W/E/R)</h2>
   <div class="row">
@@ -125,7 +142,81 @@ const makers = {
     g.add(trunk, leaves);
     return g;
   },
+  roundTree: () => group(
+    part(new THREE.CylinderGeometry(.2, .3, 2), 0x7a5230, 0, 1, 0),
+    part(new THREE.SphereGeometry(1.3, 16, 12), 0x4c9a3c, 0, 2.8, 0),
+    part(new THREE.SphereGeometry(.9, 16, 12), 0x5aab48, .7, 2.3, .4),
+  ),
+  palm: () => {
+    const g = group(part(new THREE.CylinderGeometry(.15, .25, 4, 8), 0x9c7a4a, 0, 2, 0));
+    for (let i = 0; i < 6; i++) {
+      const leaf = part(new THREE.BoxGeometry(2.2, .05, .5), 0x3f9a3f, 0, 0, 0);
+      leaf.geometry.translate(1.1, 0, 0); // pivot at the trunk top
+      leaf.position.y = 4;
+      leaf.rotation.set(0, i * Math.PI / 3, -.4);
+      g.add(leaf);
+    }
+    return g;
+  },
+  bush: () => group(
+    part(new THREE.SphereGeometry(.6, 12, 10), 0x3f8f3f, 0, .5, 0),
+    part(new THREE.SphereGeometry(.5, 12, 10), 0x4c9a3c, .6, .4, .2),
+    part(new THREE.SphereGeometry(.45, 12, 10), 0x357a35, -.5, .4, -.1),
+  ),
+  stove: () => {
+    const g = group(
+      part(new THREE.BoxGeometry(1.2, .9, .8), 0xe8e8e8, 0, .45, 0),
+      part(new THREE.BoxGeometry(1.2, .04, .8), 0x222222, 0, .92, 0),
+      part(new THREE.BoxGeometry(.9, .5, .02), 0x333333, 0, .4, .41), // oven door
+    );
+    for (const [x, z] of [[-.3, -.2], [.3, -.2], [-.3, .2], [.3, .2]])
+      g.add(part(new THREE.CylinderGeometry(.13, .13, .03, 20), 0x555555, x, .95, z));
+    for (const x of [-.4, -.15, .15, .4])
+      g.add(part(new THREE.CylinderGeometry(.04, .04, .05, 12), 0x111111, x, .75, .42, Math.PI / 2));
+    return g;
+  },
+  counter: () => group(
+    part(new THREE.BoxGeometry(2, .85, .7), 0xb08a5a, 0, .425, 0),
+    part(new THREE.BoxGeometry(2.05, .06, .75), 0xdddddd, 0, .88, 0),
+    part(new THREE.BoxGeometry(.6, .3, .45), 0xaaaaaa, .4, .76, 0),   // sink basin
+    part(new THREE.CylinderGeometry(.03, .03, .35), 0xcccccc, .4, 1.08, -.25),
+    part(new THREE.BoxGeometry(.02, .6, .02), 0x333333, -.05, .45, .36), // door gap
+  ),
+  fridge: () => group(
+    part(new THREE.BoxGeometry(.9, 2, .8), 0xf2f2f2, 0, 1, 0),
+    part(new THREE.BoxGeometry(.92, .02, .82), 0x999999, 0, 1.3, 0),
+    part(new THREE.BoxGeometry(.05, .4, .05), 0x888888, .35, 1.6, .43),
+    part(new THREE.BoxGeometry(.05, .6, .05), 0x888888, .35, .9, .43),
+  ),
+  table: () => {
+    const g = group(part(new THREE.BoxGeometry(1.8, .08, 1), 0x8b5a2b, 0, .78, 0));
+    for (const x of [-.8, .8]) for (const z of [-.42, .42])
+      g.add(part(new THREE.BoxGeometry(.08, .74, .08), 0x6b4423, x, .37, z));
+    return g;
+  },
+  car: () => {
+    const g = group(
+      part(new THREE.BoxGeometry(4, .7, 1.8), 0xcc2b2b, 0, .65, 0),        // body
+      part(new THREE.BoxGeometry(2.2, .65, 1.6), 0xcc2b2b, -.2, 1.32, 0),  // cabin
+      part(new THREE.BoxGeometry(2.25, .5, 1.62), 0x223344, -.2, 1.32, 0), // windows
+    );
+    for (const z of [-.6, .6]) {
+      g.add(part(new THREE.BoxGeometry(.05, .15, .3), 0xffffcc, 2.0, .75, z)); // headlights
+      g.add(part(new THREE.BoxGeometry(.05, .15, .3), 0xaa0000, -2.0, .75, z)); // taillights
+    }
+    for (const x of [-1.3, 1.3]) for (const z of [-.9, .9])
+      g.add(part(new THREE.CylinderGeometry(.38, .38, .3, 20), 0x111111, x, .38, z, Math.PI / 2));
+    return g;
+  },
 };
+
+function part(geom, color, x, y, z, rotX = 0) {
+  const m = new THREE.Mesh(geom, mat(color));
+  m.position.set(x, y, z);
+  m.rotation.x = rotX;
+  return m;
+}
+function group(...parts) { const g = new THREE.Group(); g.add(...parts); return g; }
 
 function place(obj, name) {
   shadowed(obj);
@@ -140,7 +231,7 @@ function place(obj, name) {
   save();
 }
 
-$('#add').addEventListener('click', e => {
+$('#panel').addEventListener('click', e => {
   const k = e.target.dataset.add;
   if (k) place(makers[k](), k);
 });
