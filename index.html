@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web 3D – Trình thiết kế</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; overflow: hidden; font: 13px system-ui, sans-serif; color: #e6e6e6; background: #1b1d22; }
+  #panel { position: fixed; top: 10px; left: 10px; width: 220px; padding: 10px; background: #26292fe6; border-radius: 8px; display: flex; flex-direction: column; gap: 8px; }
+  #panel h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #9aa; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; }
+  button, label.btn { flex: 1 1 auto; padding: 6px 8px; border: 0; border-radius: 5px; background: #3a3f48; color: inherit; font: inherit; cursor: pointer; text-align: center; }
+  button:hover, label.btn:hover { background: #4a505b; }
+  button.on { background: #3d7bd9; }
+  button:disabled { opacity: .4; cursor: default; }
+  input[type=color] { width: 100%; height: 28px; border: 0; padding: 0; background: none; }
+  #hint { position: fixed; bottom: 10px; left: 10px; color: #889; font-size: 12px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="panel">
+  <h2>Thêm</h2>
+  <div class="row" id="add">
+    <button data-add="box">Hộp</button>
+    <button data-add="sphere">Cầu</button>
+    <button data-add="cylinder">Trụ</button>
+    <button data-add="cone">Nón</button>
+    <button data-add="plane">Mặt phẳng</button>
+    <button data-add="tree">Cây</button>
+    <label class="btn" for="model" title="GLB / GLTF">Mô hình…</label>
+    <input id="model" type="file" accept=".glb,.gltf" hidden>
+  </div>
+  <h2>Chỉnh (W/E/R)</h2>
+  <div class="row">
+    <button data-mode="translate" class="on">Di chuyển</button>
+    <button data-mode="rotate">Xoay</button>
+    <button data-mode="scale">Co giãn</button>
+  </div>
+  <div class="row">
+    <button id="snap">Bắt lưới: tắt</button>
+  </div>
+  <input id="color" type="color" value="#cccccc" disabled title="Màu vật thể">
+  <div class="row">
+    <button id="dup" disabled>Nhân bản</button>
+    <button id="del" disabled>Xóa</button>
+  </div>
+  <h2>Cảnh</h2>
+  <div class="row">
+    <button id="export">Lưu file</button>
+    <label class="btn" for="import">Mở file</label>
+    <input id="import" type="file" accept=".json" hidden>
+    <button id="clear">Xóa hết</button>
+  </div>
+</div>
+<div id="hint">Kéo chuột: xoay camera · Chuột phải: dời · Lăn: zoom · Click: chọn · Del: xóa · Ctrl+D: nhân bản · Tự lưu</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { TransformControls } from 'three/addons/controls/TransformControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const $ = s => document.querySelector(s);
+
+// --- Scene setup ---
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xa8c8e8);
+scene.fog = new THREE.Fog(0xa8c8e8, 60, 160);
+
+const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 500);
+camera.position.set(12, 10, 14);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x556644, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 2);
+sun.position.set(20, 30, 10);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40 });
+scene.add(sun);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x7fa36b }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground, new THREE.GridHelper(100, 100, 0x445544, 0x6b8a5c));
+
+// Everything the user builds lives in `world` – this is what gets saved.
+let world = new THREE.Group();
+world.name = 'world';
+scene.add(world);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+
+const gizmo = new TransformControls(camera, renderer.domElement);
+gizmo.addEventListener('dragging-changed', e => { orbit.enabled = !e.value; if (!e.value) save(); });
+scene.add(gizmo.getHelper());
+
+// --- Object factory ---
+const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: .7 });
+const shadowed = o => { o.traverse(m => { if (m.isMesh) m.castShadow = m.receiveShadow = true; }); return o; };
+
+const makers = {
+  box:      () => new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), mat(0xd9a066)),
+  sphere:   () => new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), mat(0x6699dd)),
+  cylinder: () => new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 2, 32), mat(0xcccccc)),
+  cone:     () => new THREE.Mesh(new THREE.ConeGeometry(1, 2, 32), mat(0xdd6666)),
+  plane:    () => { const m = new THREE.Mesh(new THREE.BoxGeometry(4, .1, 4), mat(0x999999)); m.position.y = -0.95; return m; },
+  tree:     () => {
+    const g = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.2, .3, 1.5), mat(0x7a5230));
+    const leaves = new THREE.Mesh(new THREE.ConeGeometry(1.2, 2.5, 12), mat(0x3f8f3f));
+    trunk.position.y = -0.25; leaves.position.y = 1.5;
+    g.add(trunk, leaves);
+    return g;
+  },
+};
+
+function place(obj, name) {
+  shadowed(obj);
+  obj.name = name;
+  // drop new objects at the orbit target, sitting on the ground
+  const box = new THREE.Box3().setFromObject(obj);
+  obj.position.x += orbit.target.x;
+  obj.position.z += orbit.target.z;
+  obj.position.y += -box.min.y;
+  world.add(obj);
+  select(obj);
+  save();
+}
+
+$('#add').addEventListener('click', e => {
+  const k = e.target.dataset.add;
+  if (k) place(makers[k](), k);
+});
+
+$('#model').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    const gltf = await new GLTFLoader().loadAsync(url);
+    place(gltf.scene, file.name);
+  } catch (err) {
+    alert('Không mở được mô hình: ' + err.message);
+  } finally {
+    URL.revokeObjectURL(url);
+    e.target.value = '';
+  }
+});
+
+// --- Selection ---
+let selected = null;
+function select(obj) {
+  selected = obj;
+  obj ? gizmo.attach(obj) : gizmo.detach();
+  for (const id of ['#dup', '#del', '#color']) $(id).disabled = !obj;
+  let m;
+  obj?.traverse(o => { if (!m && o.isMesh) m = o.material; });
+  if (m?.color) $('#color').value = '#' + m.color.getHexString();
+}
+
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+let down = null;
+renderer.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4 || gizmo.dragging) return;
+  ptr.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  let hit = ray.intersectObjects(world.children, true)[0]?.object ?? null;
+  while (hit && hit.parent !== world) hit = hit.parent; // pick the top-level object
+  select(hit);
+});
+
+// --- Edit tools ---
+function setMode(mode) {
+  gizmo.setMode(mode);
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+}
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+
+let snap = false;
+$('#snap').onclick = () => {
+  snap = !snap;
+  gizmo.setTranslationSnap(snap ? 0.5 : null);
+  gizmo.setRotationSnap(snap ? THREE.MathUtils.degToRad(15) : null);
+  gizmo.setScaleSnap(snap ? 0.25 : null);
+  $('#snap').textContent = 'Bắt lưới: ' + (snap ? 'bật' : 'tắt');
+  $('#snap').classList.toggle('on', snap);
+};
+
+$('#color').addEventListener('input', e => {
+  // clone materials so recoloring one object never affects its duplicates
+  selected?.traverse(o => { if (o.isMesh && o.material.color) { o.material = o.material.clone(); o.material.color.set(e.target.value); } });
+});
+$('#color').addEventListener('change', save);
+
+function duplicate() {
+  if (!selected) return;
+  const c = selected.clone();
+  c.position.x += 1; c.position.z += 1;
+  world.add(c); select(c); save();
+}
+function remove() {
+  if (!selected) return;
+  world.remove(selected); select(null); save();
+}
+$('#dup').onclick = duplicate;
+$('#del').onclick = remove;
+
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === 'w') setMode('translate');
+  else if (k === 'e') setMode('rotate');
+  else if (k === 'r') setMode('scale');
+  else if (k === 'delete' || k === 'backspace') remove();
+  else if (k === 'd' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); duplicate(); }
+  else if (k === 'escape') select(null);
+});
+
+// --- Save / load ---
+const KEY = 'web3d-scene';
+function save() { localStorage.setItem(KEY, JSON.stringify(world.toJSON())); }
+
+function load(json) {
+  const loaded = new THREE.ObjectLoader().parse(json);
+  select(null);
+  scene.remove(world);
+  world = loaded;
+  scene.add(world);
+}
+
+$('#export').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(world.toJSON())], { type: 'application/json' }));
+  a.download = 'canh-3d.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$('#import').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try { load(JSON.parse(await file.text())); save(); }
+  catch (err) { alert('File cảnh không hợp lệ: ' + err.message); }
+  e.target.value = '';
+});
+
+$('#clear').onclick = () => {
+  if (!confirm('Xóa toàn bộ cảnh?')) return;
+  select(null); world.clear(); save();
+};
+
+try { const s = localStorage.getItem(KEY); if (s) load(JSON.parse(s)); }
+catch { localStorage.removeItem(KEY); }
+
+// --- Render loop ---
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+renderer.setAnimationLoop(() => { orbit.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>
